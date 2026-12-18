@@ -310,15 +310,23 @@ function openCard(host, id, qtext, ansText, mark, hint){
   h += '<textarea class="ta" rows="2" placeholder="Write your answer here"></textarea>';
   h += '<div class="row2"><button class="btn sm show">Show me the model answer</button><span class="hint">' + mark + ' mark' + (mark===1?"":"s") + '</span></div>';
   h += '<div class="model" style="display:none"></div>';
-  h += '<div class="row2 selfmark" style="display:none"><span class="hint">Did you get it?</span><button class="tick" data-v="y">&#10003; Yes</button><button class="cross" data-v="n">&#10007; Not yet</button></div>';
+  h += '<div class="row2 selfmark" style="display:none"><span class="hint">Did you get it?</span><button class="tick" data-v="y">&#10003; Yes</button><button class="cross" data-v="n">&#10007; Not yet</button><span class="hint gate">Write your answer first</span></div>';
   d.innerHTML = h;
   var ta = d.querySelector("textarea"), model = d.querySelector(".model"), sm = d.querySelector(".selfmark");
-  ta.addEventListener("input", function(){ ST.texts[id] = ta.value; refresh(); });
+  var tickBtns = d.querySelectorAll(".tick,.cross"), gateEl = d.querySelector(".gate");
+  function gate(){
+    var ok = ta.value.trim().length >= 3;
+    tickBtns.forEach(function(b){ b.disabled = !ok; });
+    if(gateEl) gateEl.style.display = ok ? "none" : "inline";
+  }
+  d.gate = gate;
+  ta.addEventListener("input", function(){ ST.texts[id] = ta.value; refresh(); gate(); });
   d.querySelector(".show").onclick = function(){
     model.style.display = "block"; model.innerHTML = "<b>Model answer:</b> " + esc(ansText);
-    sm.style.display = "flex"; this.disabled = true;
+    sm.style.display = "flex"; this.disabled = true; gate();
   };
-  d.querySelectorAll(".tick,.cross").forEach(function(b){
+  gate();
+  tickBtns.forEach(function(b){
     b.onclick = function(){ setSelf(id, b.getAttribute("data-v"), b); };
   });
   host.appendChild(d);
@@ -414,8 +422,17 @@ function dlgCard(host){
     host2.innerHTML = "";
     M.dialog.ans.forEach(function(a,i){
       var row = document.createElement("div"); row.className = "row2";
-      row.innerHTML = '<span class="hint">(' + (i+1) + ') Did you get it?</span><button class="tick" data-v="y">&#10003; Yes</button><button class="cross" data-v="n">&#10007; Not yet</button>';
-      row.querySelectorAll(".tick,.cross").forEach(function(b){ b.onclick = function(){ setSelf("dl"+(i+1), b.getAttribute("data-v"), b); }; });
+      row.innerHTML = '<span class="hint">(' + (i+1) + ') Did you get it?</span><button class="tick" data-v="y">&#10003; Yes</button><button class="cross" data-v="n">&#10007; Not yet</button><span class="hint gate">Write it first</span>';
+      var inp = d.querySelector('input[data-b="' + (i+1) + '"]');
+      var bs = row.querySelectorAll(".tick,.cross"), ge = row.querySelector(".gate");
+      function g(){
+        var ok = inp && inp.value.trim().length >= 2;
+        bs.forEach(function(b){ b.disabled = !ok; });
+        if(ge) ge.style.display = ok ? "none" : "inline";
+      }
+      if(inp) inp.addEventListener("input", g);
+      g();
+      bs.forEach(function(b){ b.onclick = function(){ setSelf("dl"+(i+1), b.getAttribute("data-v"), b); }; });
       host2.appendChild(row);
     });
     refresh();
@@ -432,6 +449,13 @@ function writingCard(host){
   ta.addEventListener("input", function(){
     ST.wr = ta.value; var w = ta.value.trim().split(/\s+/).filter(function(x){return x;}).length;
     words.textContent = w + " words"; refresh();
+    var cbs = document.querySelectorAll("#q8 .crit input");
+    if(cbs.length){
+      var en = w >= 10;
+      cbs.forEach(function(cb){ cb.disabled = !en; });
+      var warn = document.querySelector("#q8 .critwarn");
+      if(warn) warn.style.display = en ? "none" : "block";
+    }
   });
   d.querySelector(".chkwr").onclick = function(){
     this.disabled = true;
@@ -439,11 +463,14 @@ function writingCard(host){
     mo.innerHTML = "<b>Model text:</b> " + esc(M.writing.model);
     var ch = d.querySelector(".crits");
     ch.innerHTML = '<div class="hint" style="margin:8px 0 4px">Now be honest with yourself. Each one is 1 mark.</div>';
+    var enough = ta.value.trim().split(/\s+/).filter(function(x){return x;}).length >= 10;
+    if(!enough){ ch.innerHTML += '<div class="hint critwarn" style="color:#c0001a">Write at least 10 words first, then mark your writing.</div>'; }
     CRIT.forEach(function(c,i){
       var row = document.createElement("label"); row.className = "crit";
       row.innerHTML = '<input type="checkbox" data-c="' + i + '"> ' + esc(c);
       var cb = row.querySelector("input");
       cb.checked = !!ST.wt[i];
+      cb.disabled = !enough;
       cb.onchange = function(){ ST.wt[i] = cb.checked; refresh(); };
       ch.appendChild(row);
     });
@@ -666,9 +693,11 @@ function bandMsg(pct){
 }
 function showCert(name, sc){
   $("cname").textContent = name;
-  $("cscore").textContent = "Score: " + sc + " / " + TOT;
   var pct = TOT ? Math.round(sc*100/TOT) : 0;
+  $("cscore").textContent = "Score: " + sc + " / " + TOT + "  (" + pct + "%)";
   $("ctmsg").textContent = bandMsg(pct);
+  var tst = document.getElementById("toast");
+  if(tst){ tst.className = ""; tst.textContent = ""; }
   var d = new Date();
   $("cdate").textContent = "Date: " + d.getDate() + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()] + " " + d.getFullYear();
   $("certov").style.display = "block";
