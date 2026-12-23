@@ -152,6 +152,9 @@ h2 small{background:#fff;border-radius:14px;padding:2px 10px;font-size:13px;font
 .scriptbox{margin:10px 0;background:#fff;border:2px dashed #d7e6e8;border-radius:14px;padding:8px 12px;font-size:16px}
 .scriptbox summary{cursor:pointer;font-weight:700;color:var(--a2)}
 .script{margin-top:8px;line-height:1.7;font-size:17px;color:#2b3a4a}
+textarea.locked,input.din.locked{background:#eef1f5;border-color:#b8c2cc;color:#4a5468;cursor:not-allowed;box-shadow:none}
+.gatehint{font-size:14px;color:#8a5a00;background:#fff8e1;border:1px solid #f0d9a0;border-radius:10px;padding:6px 10px;margin-top:6px}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:0 5px 0 rgba(0,0,0,.08);transform:none}
 .ansbox{margin:10px 0 4px}
 .anslabel{display:block;margin-bottom:4px;font-weight:700}
 textarea.ta.ans{min-height:64px;border-color:#0e9aa7;background:#fff;box-shadow:inset 0 0 0 2px #e6f4f6}
@@ -365,29 +368,56 @@ function openCard(host, key, it, note){
   var d = document.createElement("div"); d.className = "q";
   var h = (note ? '<div class="hint">' + esc(note) + '</div>' : '') + '<div class="qst">' + esc(it.q) + '</div>';
   h += '<div class="ansbox"><span class="hint anslabel">اكتب إجابتك هنا:</span><textarea class="ta ans" data-k="' + key + '" placeholder="Write your answer here"></textarea></div>';
-  h += '<div class="row2"><button class="btn sm show">Show the model answer</button><span class="hint">' + it.mk + ' mark</span></div>';
+  h += '<div class="row2"><button class="btn sm confirm">تأكيد الإجابة &#10003;</button><span class="hint lockedmsg" style="display:none">تم تأكيد الإجابة، ومش هينفع تعدّل.</span></div>';
+  h += '<div class="row2"><button class="btn sm show" disabled>Show the model answer</button><span class="hint">' + it.mk + ' mark</span></div>';
+  h += '<div class="gatehint">اكتب إجابتك وأكّدها الأول، وبعدها تقدر تشوف الإجابة النموذجية.</div>';
   h += '<div class="model" style="display:none"></div><div class="whybox"></div>';
   h += '<div class="row2 marks" style="display:none"></div>';
   d.innerHTML = h;
-  var btn = d.querySelector(".show"), mo = d.querySelector(".model"), wb = d.querySelector(".whybox"), mk = d.querySelector(".marks");
-  var ta = d.querySelector("textarea.ans");
-  if(ta){ ta.value = (ST.texts && ST.texts[key]) || ""; ta.addEventListener("input", function(){ ST.texts = ST.texts || {}; ST.texts[key] = ta.value; save(); }); }
-  var chosen = ST.self[key];
+  var ta = d.querySelector("textarea.ans"), btn = d.querySelector(".show"), cbtn = d.querySelector(".confirm");
+  var mo = d.querySelector(".model"), wb = d.querySelector(".whybox"), mk = d.querySelector(".marks");
+  var gate = d.querySelector(".gatehint"), lmsg = d.querySelector(".lockedmsg");
+  var lk = "t" + key, revealed = false, chosen = ST.self[key];
+  ta.value = (ST.texts && ST.texts[key]) || "";
+  function isLocked(){ return !!ST.lock[lk]; }
   function paintMarks(){
     mk.innerHTML = '<span class="hint">Did you get it?</span><button class="tick' + (chosen==="y"?" on":"") + '" data-v="y">&#10003; Yes</button><button class="cross' + (chosen==="n"?" on":"") + '" data-v="n">&#10007; Not yet</button>';
     mk.querySelectorAll(".tick,.cross").forEach(function(b){
       b.onclick = function(){ chosen = b.getAttribute("data-v"); ST.self[key] = chosen; paintMarks(); refresh(); };
     });
   }
-  btn.onclick = function(){
-    btn.disabled = true;
+  function reveal(){
+    revealed = true;
     mo.style.display = "block";
     mo.innerHTML = "<b>Model answer:</b> " + esc(it.a);
     wb.innerHTML = whyBox(it.why);
     mk.style.display = "flex";
     paintMarks();
+  }
+  function syncUI(){
+    var has = ta.value.replace(/\s+/g,"").length > 0;
+    if(isLocked()){
+      ta.readOnly = true; ta.classList.add("locked");
+      cbtn.style.display = "none"; lmsg.style.display = "inline"; gate.style.display = "none";
+    } else {
+      ta.readOnly = false; ta.classList.remove("locked");
+      cbtn.style.display = ""; cbtn.disabled = !has; lmsg.style.display = "none"; gate.style.display = "block";
+    }
+    btn.disabled = !isLocked() || revealed;
+  }
+  ta.addEventListener("input", function(){
+    if(isLocked()) return;
+    ST.texts = ST.texts || {}; ST.texts[key] = ta.value; save(); syncUI();
+  });
+  cbtn.onclick = function(){
+    if(isLocked()) return;
+    if(ta.value.replace(/\s+/g,"").length === 0){ toast(false); return; }
+    ST.texts = ST.texts || {}; ST.texts[key] = ta.value;
+    ST.lock[lk] = true; save(); toast(true); syncUI(); refresh();
   };
-  if(chosen){ btn.disabled = true; mo.style.display="block"; mo.innerHTML="<b>Model answer:</b> " + esc(it.a); wb.innerHTML = whyBox(it.why); mk.style.display="flex"; paintMarks(); }
+  btn.onclick = function(){ if(btn.disabled) return; reveal(); syncUI(); };
+  if(chosen) reveal();
+  syncUI();
   host.appendChild(d);
 }
 function boxCard(host, si, sec){
@@ -441,12 +471,15 @@ function dialogCard(host, si, sec){
       h += '<div class="dline"><b>' + esc(t.s) + ':</b> ' + esc(t.t) + '</div>';
     }
   });
-  h += '<div class="row2"><button class="btn sm chkdlg">Check my answers</button><span class="hint">' + sec.ans.length + ' marks</span></div><div id="dlgm' + si + '"></div>';
+  h += '<div class="row2"><button class="btn sm chkdlg" disabled>تأكيد الإجابات &#10003;</button><span class="hint">' + sec.ans.length + ' marks</span></div>';
+  h += '<div class="gatehint">اكتب إجاباتك الأول وأكّدها، وبعدها تقدر تشوف الإجابات النموذجية.</div>';
+  h += '<div id="dlgm' + si + '"></div>';
   d.innerHTML = h;
   if(!ST.dlg[si]) ST.dlg[si] = [];
   var ins = d.querySelectorAll("input.din");
-  ins.forEach(function(inp){ inp.addEventListener("input", function(){ ST.dlg[si][parseInt(inp.getAttribute("data-b"),10)-1] = inp.value; refresh(); }); inp.value = ST.dlg[si][parseInt(inp.getAttribute("data-b"),10)-1] || ""; });
-  var host2 = d.querySelector("#dlgm" + si);
+  var dlgBtn = d.querySelector(".chkdlg"), dlgGate = d.querySelector(".gatehint"), host2 = d.querySelector("#dlgm" + si);
+  var lk = "d" + si;
+  function isLocked(){ return !!ST.lock[lk]; }
   function rows(){
     host2.innerHTML = "";
     sec.ans.forEach(function(a,i){
@@ -457,26 +490,72 @@ function dialogCard(host, si, sec){
       host2.appendChild(row);
     });
   }
-  d.querySelector(".chkdlg").onclick = function(){ this.disabled = true; rows(); refresh(); };
+  function syncUI(){
+    var all = true;
+    ins.forEach(function(inp){ if(inp.value.replace(/\s+/g,"").length===0) all = false; });
+    if(isLocked()){
+      ins.forEach(function(inp){ inp.readOnly = true; inp.classList.add("locked"); });
+      dlgBtn.style.display = "none"; dlgGate.style.display = "none";
+    } else {
+      ins.forEach(function(inp){ inp.readOnly = false; inp.classList.remove("locked"); });
+      dlgBtn.style.display = ""; dlgBtn.disabled = !all; dlgGate.style.display = "block";
+    }
+  }
+  ins.forEach(function(inp){
+    var idx = parseInt(inp.getAttribute("data-b"),10)-1;
+    inp.value = ST.dlg[si][idx] || "";
+    inp.addEventListener("input", function(){ if(isLocked()) return; ST.dlg[si][idx] = inp.value; refresh(); syncUI(); });
+  });
+  dlgBtn.onclick = function(){
+    if(isLocked()) return;
+    var all = true;
+    ins.forEach(function(inp){ if(inp.value.replace(/\s+/g,"").length===0) all = false; });
+    if(!all){ toast(false); return; }
+    ST.lock[lk] = true; save(); toast(true); rows(); refresh(); syncUI();
+  };
+  if(isLocked()) rows();
+  syncUI();
   host.appendChild(d);
 }
 function writingCard(host, si, sec){
   var d = document.createElement("div"); d.className = "q";
   d.innerHTML = '<div class="qst" style="text-align:center">&ldquo;' + esc(sec.title) + '&rdquo;</div>' +
     '<textarea class="ta big" placeholder="Write your text here (100 words)"></textarea>' +
-    '<div class="row2"><button class="btn sm chkwr">Check my writing</button><span class="hint words">0 words</span><span class="hint">4 marks</span></div>' +
+    '<div class="row2"><button class="btn sm confirmw">تأكيد الإجابة &#10003;</button><span class="hint lockedmsgw" style="display:none">تم تأكيد الإجابة، ومش هينفع تعدّل.</span></div>' +
+    '<div class="row2"><button class="btn sm chkwr" disabled>Check my writing</button><span class="hint words">0 words</span><span class="hint">4 marks</span></div>' +
+    '<div class="gatehint">اكتب إجابتك وأكّدها الأول، وبعدها تقدر تشوف النص النموذجي.</div>' +
     '<div class="model" style="display:none"></div><div class="whybox"></div><div class="crits"></div>';
   var ta = d.querySelector("textarea"), words = d.querySelector(".words");
-  ta.value = ST.wr || "";
+  var cbtn = d.querySelector(".confirmw"), chk = d.querySelector(".chkwr");
+  var gate = d.querySelector(".gatehint"), lmsg = d.querySelector(".lockedmsgw");
+  var lk = "w" + si;
   function wc(){ return ta.value.trim().split(/\s+/).filter(function(x){return x;}).length; }
+  function isLocked(){ return !!ST.lock[lk]; }
+  ta.value = ST.wr || "";
   if(ta.value){ words.textContent = wc() + " words"; }
+  function syncUI(){
+    var has = ta.value.replace(/\s+/g,"").length > 0;
+    if(isLocked()){
+      ta.readOnly = true; ta.classList.add("locked");
+      cbtn.style.display = "none"; lmsg.style.display = "inline"; gate.style.display = "none";
+    } else {
+      ta.readOnly = false; ta.classList.remove("locked");
+      cbtn.style.display = ""; cbtn.disabled = !has; lmsg.style.display = "none"; gate.style.display = "block";
+    }
+    if(!chk.dataset.done) chk.disabled = !isLocked();
+  }
   ta.addEventListener("input", function(){
-    ST.wr = ta.value; words.textContent = wc() + " words"; refresh();
-    var cbs = d.querySelectorAll(".crit input");
-    if(cbs.length){ var en = wc()>=10; cbs.forEach(function(cb){ cb.disabled = !en; }); }
+    if(isLocked()) return;
+    ST.wr = ta.value; words.textContent = wc() + " words"; refresh(); syncUI();
   });
-  d.querySelector(".chkwr").onclick = function(){
-    this.disabled = true;
+  cbtn.onclick = function(){
+    if(isLocked()) return;
+    if(ta.value.replace(/\s+/g,"").length === 0){ toast(false); return; }
+    ST.wr = ta.value; ST.lock[lk] = true; save(); toast(true); syncUI(); refresh();
+  };
+  chk.onclick = function(){
+    if(chk.disabled) return;
+    chk.dataset.done = "1"; chk.disabled = true;
     var mo = d.querySelector(".model"); mo.style.display = "block";
     mo.innerHTML = "<b>Model text:</b> " + esc(sec.model);
     d.querySelector(".whybox").innerHTML = whyBox(sec.why);
@@ -494,6 +573,7 @@ function writingCard(host, si, sec){
     });
     refresh();
   };
+  syncUI();
   host.appendChild(d);
 }
 function listenCard(host, si, sec){
