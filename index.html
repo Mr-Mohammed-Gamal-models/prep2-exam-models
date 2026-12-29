@@ -373,6 +373,11 @@ function mcqCard(host, key, it){
 function normTxt(s){
   return String(s).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g," ").replace(/(\d) (?=\d)/g,"$1").replace(/\s+/g," ").trim();
 }
+/* مقارنة عادلة: علامات الترقيم والمسافات وحالة الحروف مش بتأثر على الدرجة */
+function sqz(s){return String(s==null?"":s).toLowerCase().replace(/[\u2019\u2018\u201c\u201d`\u00b4]/g,"").replace(/[^0-9a-z\u0600-\u06FF]+/g,"")}
+function sqzEq(a,b){var x=sqz(a);return !!x&&x===sqz(b)}
+function pairToks(a){var o=a.slice();for(var i=0;i<a.length-1;i++)o.push(a[i]+a[i+1]);return o}
+
 function openCard(host, key, it, note){
   if(it.pending){
     var pd = document.createElement("div"); pd.className = "q";
@@ -398,7 +403,8 @@ function openCard(host, key, it, note){
   function autoMark(){
     if(!it.auto) return;
     var nt = normTxt(ta.value);
-    var ok = nt.length > 0 && (it.kw || []).every(function(w){ return nt.indexOf(normTxt(w)) >= 0; });
+    var sq = sqz(ta.value);
+    var ok = nt.length > 0 && (it.kw || []).every(function(w){ return nt.indexOf(normTxt(w)) >= 0 || (sqz(w).length >= 4 && sq.indexOf(sqz(w)) >= 0); });
     ST.self[key] = ok ? "y" : "n"; chosen = ST.self[key];
   }
   function paintMarks(){
